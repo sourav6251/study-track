@@ -22,6 +22,7 @@ const showResendAsLoginHint = ref(false)
 
 const submitting = ref(false)
 const resending = ref(false)
+const googleLoading = ref(false)
 const resendCooldown = ref(0)
 const errorMessage = ref('')
 const infoMessage = ref('')
@@ -111,7 +112,6 @@ async function handleCredentialsSubmit() {
           data: {
             full_name: fullName.value.trim() || undefined,
           },
-          emailRedirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
         },
       })
 
@@ -131,7 +131,7 @@ async function handleCredentialsSubmit() {
         otpCode.value = ''
         startResendCooldown()
         showResendAsLoginHint.value = true
-        infoMessage.value = `If ${trimmedEmail} is not verified yet, check your inbox for the verification OTP & link. If you already verified this account, use "Send Login OTP instead" below.`
+        infoMessage.value = `If ${trimmedEmail} is not verified yet, check your inbox for the verification OTP code. If you already verified this account, use "Send Login OTP instead" below.`
         return
       }
 
@@ -149,7 +149,6 @@ async function handleCredentialsSubmit() {
         email: trimmedEmail,
         options: {
           shouldCreateUser: false,
-          emailRedirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
         },
       })
 
@@ -201,9 +200,6 @@ async function sendSignupVerificationForUnconfirmed() {
     const { error } = await client.auth.resend({
       type: 'signup',
       email: trimmedEmail,
-      options: {
-        emailRedirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
-      },
     })
     if (error) {
       errorMessage.value = error.message
@@ -261,13 +257,11 @@ async function handleResendOtp() {
   if (!trimmedEmail) return
 
   resending.value = true
-  const redirectUrl = import.meta.client ? `${window.location.origin}/confirm` : undefined
   try {
     if (otpPurpose.value === 'signup') {
       const { error } = await client.auth.resend({
         type: 'signup',
         email: trimmedEmail,
-        options: { emailRedirectTo: redirectUrl },
       })
       if (error) {
         errorMessage.value = error.message
@@ -278,7 +272,6 @@ async function handleResendOtp() {
         email: trimmedEmail,
         options: {
           shouldCreateUser: false,
-          emailRedirectTo: redirectUrl,
         },
       })
       if (error) {
@@ -304,7 +297,6 @@ async function switchToLoginOtpFromVerify() {
       email: trimmedEmail,
       options: {
         shouldCreateUser: false,
-        emailRedirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
       },
     })
     if (error) {
@@ -317,6 +309,33 @@ async function switchToLoginOtpFromVerify() {
     infoMessage.value = `Login OTP sent to ${trimmedEmail}. Enter the code below to sign in.`
   } finally {
     resending.value = false
+  }
+}
+
+async function handleGoogleSignIn() {
+  resetMessages()
+
+  if (!isSupabaseConfigured.value) {
+    errorMessage.value =
+      'Supabase is not configured yet. Add NUXT_PUBLIC_SUPABASE_URL and NUXT_PUBLIC_SUPABASE_KEY in .env.'
+    return
+  }
+
+  googleLoading.value = true
+  try {
+    const { error } = await client.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
+      },
+    })
+    if (error) {
+      errorMessage.value = error.message
+      googleLoading.value = false
+    }
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : 'Unable to start Google sign-in.'
+    googleLoading.value = false
   }
 }
 </script>
@@ -358,6 +377,46 @@ async function switchToLoginOtpFromVerify() {
           <code class="rounded bg-amber-100 px-1 py-0.5">NUXT_PUBLIC_SUPABASE_URL</code> and
           <code class="rounded bg-amber-100 px-1 py-0.5">NUXT_PUBLIC_SUPABASE_KEY</code>.
         </p>
+      </div>
+
+      <div
+        v-if="step === 'credentials'"
+        class="mb-5 space-y-4"
+      >
+        <button
+          type="button"
+          :disabled="googleLoading || submitting"
+          class="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          @click="handleGoogleSignIn"
+        >
+          <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#4285F4"
+              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.23 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.03 21.17 7.19 24 12 24Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.02 14.01c-.25-.73-.39-1.51-.39-2.31s.14-1.58.39-2.31V6.25H1.01C.37 7.53 0 8.97 0 10.7s.37 3.17 1.01 4.45l4.01-1.14Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.19 0 3.03 2.83 1.01 6.25l4.01 3.14C6 6.94 8.75 4.75 12 4.75Z"
+            />
+          </svg>
+          <span>{{ googleLoading ? 'Redirecting to Google...' : 'Continue with Google' }}</span>
+        </button>
+
+        <div class="relative flex items-center">
+          <div class="w-full border-t border-slate-200" />
+          <span class="shrink-0 bg-white px-3 text-xs font-medium text-slate-500 uppercase">
+            or with email
+          </span>
+          <div class="w-full border-t border-slate-200" />
+        </div>
       </div>
 
       <div
