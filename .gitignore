@@ -1,0 +1,20 @@
+# Dependencies and build outputs
+node_modules
+.nuxt
+.output
+.nitro
+.cache
+dist
+.data
+
+# Environment / credentials
+.env
+.env.*
+!.env.example
+
+# Logs and OS files
+logs
+*.log
+.DS_Store
+.idea
+.fleet
