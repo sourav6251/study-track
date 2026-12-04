@@ -18,6 +18,7 @@ const password = ref('')
 const otpCode = ref('')
 const showPassword = ref(false)
 const showVerifyUnconfirmedButton = ref(false)
+const showResendAsLoginHint = ref(false)
 
 const submitting = ref(false)
 const resending = ref(false)
@@ -61,6 +62,7 @@ function resetMessages() {
   errorMessage.value = ''
   infoMessage.value = ''
   showVerifyUnconfirmedButton.value = false
+  showResendAsLoginHint.value = false
 }
 
 function switchTab(next: AuthTab) {
@@ -120,6 +122,16 @@ async function handleCredentialsSubmit() {
 
       if (data.session) {
         await navigateTo('/')
+        return
+      }
+
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        otpPurpose.value = 'signup'
+        step.value = 'verify-otp'
+        otpCode.value = ''
+        startResendCooldown()
+        showResendAsLoginHint.value = true
+        infoMessage.value = `If ${trimmedEmail} is not verified yet, check your inbox for the verification OTP & link. If you already verified this account, use "Send Login OTP instead" below.`
         return
       }
 
@@ -189,6 +201,9 @@ async function sendSignupVerificationForUnconfirmed() {
     const { error } = await client.auth.resend({
       type: 'signup',
       email: trimmedEmail,
+      options: {
+        emailRedirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
+      },
     })
     if (error) {
       errorMessage.value = error.message
@@ -246,11 +261,13 @@ async function handleResendOtp() {
   if (!trimmedEmail) return
 
   resending.value = true
+  const redirectUrl = import.meta.client ? `${window.location.origin}/confirm` : undefined
   try {
     if (otpPurpose.value === 'signup') {
       const { error } = await client.auth.resend({
         type: 'signup',
         email: trimmedEmail,
+        options: { emailRedirectTo: redirectUrl },
       })
       if (error) {
         errorMessage.value = error.message
@@ -259,7 +276,10 @@ async function handleResendOtp() {
     } else {
       const { error } = await client.auth.signInWithOtp({
         email: trimmedEmail,
-        options: { shouldCreateUser: false },
+        options: {
+          shouldCreateUser: false,
+          emailRedirectTo: redirectUrl,
+        },
       })
       if (error) {
         errorMessage.value = error.message
@@ -268,6 +288,33 @@ async function handleResendOtp() {
     }
     startResendCooldown()
     infoMessage.value = `A new OTP code was sent to ${trimmedEmail}.`
+  } finally {
+    resending.value = false
+  }
+}
+
+async function switchToLoginOtpFromVerify() {
+  resetMessages()
+  const trimmedEmail = email.value.trim()
+  if (!trimmedEmail) return
+
+  resending.value = true
+  try {
+    const { error } = await client.auth.signInWithOtp({
+      email: trimmedEmail,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: import.meta.client ? `${window.location.origin}/confirm` : undefined,
+      },
+    })
+    if (error) {
+      errorMessage.value = error.message
+      return
+    }
+    otpPurpose.value = 'email'
+    otpCode.value = ''
+    startResendCooldown()
+    infoMessage.value = `Login OTP sent to ${trimmedEmail}. Enter the code below to sign in.`
   } finally {
     resending.value = false
   }
@@ -582,6 +629,16 @@ async function handleResendOtp() {
                   ? `Resend OTP in ${resendCooldown}s`
                   : 'Resend OTP code'
             }}
+          </button>
+
+          <button
+            v-if="showResendAsLoginHint || otpPurpose === 'signup'"
+            type="button"
+            :disabled="resending"
+            class="min-h-[44px] rounded px-2 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+            @click="switchToLoginOtpFromVerify"
+          >
+            Send Login OTP instead
           </button>
 
           <button
